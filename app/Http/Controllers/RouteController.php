@@ -2,9 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreRouteRequest;
+use App\Http\Requests\UpdateRouteRequest;
 use App\Models\Route;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use App\Services\RouteService;
 
 class RouteController extends Controller
 {
@@ -15,20 +16,26 @@ class RouteController extends Controller
     {
         return response()->json([
             'data' => Route::query()
+                ->select(['id', 'route_code', 'route_name'])
                 ->withCount(['jeepneys', 'routeStages'])
                 ->orderBy('route_code')
                 ->paginate(25),
         ]);
     }
 
-    public function store(Request $request)
+    public function create()
     {
-        $validated = $request->validate([
-            'route_code' => ['required', 'string', 'max:255', 'unique:routes,route_code'],
-            'route_name' => ['required', 'string', 'max:255'],
+        return response()->json([
+            'data' => [
+                'route_code' => null,
+                'route_name' => null,
+            ],
         ]);
+    }
 
-        $route = Route::create($validated);
+    public function store(StoreRouteRequest $request, RouteService $routeService)
+    {
+        $route = $routeService->createRoute($request->validated());
 
         return response()->json([
             'data' => $route,
@@ -42,39 +49,18 @@ class RouteController extends Controller
         ]);
     }
 
-    public function update(Request $request, Route $route)
+    public function update(UpdateRouteRequest $request, Route $route, RouteService $routeService)
     {
-        $request->merge([
-            'route_code' => $request->input('route_code', $route->route_code),
-            'route_name' => $request->input('route_name', $route->route_name),
-        ]);
-
-        $validated = $request->validate([
-            'route_code' => [
-                'required',
-                'string',
-                'max:255',
-                Rule::unique('routes', 'route_code')->ignore($route->id),
-            ],
-            'route_name' => ['required', 'string', 'max:255'],
-        ]);
-
-        $route->update($validated);
+        $route = $routeService->updateRoute($route->id, $request->validated());
 
         return response()->json([
             'data' => $route->fresh(),
         ]);
     }
 
-    public function destroy(Route $route)
+    public function destroy(Route $route, RouteService $routeService)
     {
-        if ($route->jeepneys()->exists() || $route->routeStages()->exists()) {
-            return response()->json([
-                'message' => 'A route with jeepneys or stages cannot be deleted.',
-            ], 409);
-        }
-
-        $route->delete();
+        $routeService->deleteRoute($route->id);
 
         return response()->noContent();
     }

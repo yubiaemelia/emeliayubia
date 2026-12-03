@@ -2,9 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StorePassengerCardRequest;
+use App\Http\Requests\UpdatePassengerCardRequest;
 use App\Models\PassengerCard;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use App\Services\PassengerCardService;
 
 class PassengerCardController extends Controller
 {
@@ -15,24 +16,27 @@ class PassengerCardController extends Controller
     {
         return response()->json([
             'data' => PassengerCard::query()
+                ->select(['id', 'passenger_card_no', 'card_type', 'card_balance'])
                 ->orderBy('passenger_card_no')
+                ->orderBy('id')
                 ->paginate(25),
         ]);
     }
 
-    public function store(Request $request)
+    public function create()
     {
-        $request->merge([
-            'passenger_card_no' => strtoupper(trim((string) $request->input('passenger_card_no'))),
+        return response()->json([
+            'data' => [
+                'passenger_card_no' => null,
+                'card_type' => 'Regular',
+                'card_balance' => 0,
+            ],
         ]);
+    }
 
-        $validated = $request->validate([
-            'passenger_card_no' => ['required', 'string', 'max:255', 'unique:passenger_cards,passenger_card_no'],
-            'card_type' => ['required', Rule::in(['Regular', 'Student', 'Senior'])],
-            'card_balance' => ['sometimes', 'required', 'numeric', 'min:0', 'decimal:0,2'],
-        ]);
-
-        $passengerCard = PassengerCard::create($validated);
+    public function store(StorePassengerCardRequest $request, PassengerCardService $passengerCardService)
+    {
+        $passengerCard = $passengerCardService->createPassengerCard($request->validated());
 
         return response()->json([
             'data' => $passengerCard,
@@ -46,42 +50,18 @@ class PassengerCardController extends Controller
         ]);
     }
 
-    public function update(Request $request, PassengerCard $passengerCard)
+    public function update(UpdatePassengerCardRequest $request, PassengerCard $passengerCard, PassengerCardService $passengerCardService)
     {
-        $request->merge([
-            'passenger_card_no' => strtoupper(trim((string) $request->input(
-                'passenger_card_no',
-                $passengerCard->passenger_card_no
-            ))),
-            'card_type' => $request->input('card_type', $passengerCard->card_type),
-        ]);
-
-        $validated = $request->validate([
-            'passenger_card_no' => [
-                'required',
-                'string',
-                'max:255',
-                Rule::unique('passenger_cards', 'passenger_card_no')->ignore($passengerCard->id),
-            ],
-            'card_type' => ['required', Rule::in(['Regular', 'Student', 'Senior'])],
-        ]);
-
-        $passengerCard->update($validated);
+        $passengerCard = $passengerCardService->updatePassengerCard($passengerCard->id, $request->validated());
 
         return response()->json([
             'data' => $passengerCard->fresh(),
         ]);
     }
 
-    public function destroy(PassengerCard $passengerCard)
+    public function destroy(PassengerCard $passengerCard, PassengerCardService $passengerCardService)
     {
-        if ($passengerCard->fareTransactions()->exists()) {
-            return response()->json([
-                'message' => 'A passenger card with fare transactions cannot be deleted.',
-            ], 409);
-        }
-
-        $passengerCard->delete();
+        $passengerCardService->deletePassengerCard($passengerCard->id);
 
         return response()->noContent();
     }

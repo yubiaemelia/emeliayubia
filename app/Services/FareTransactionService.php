@@ -63,9 +63,8 @@ class FareTransactionService
                 ->findOrFail($data['passenger_card_id']);
 
             // Find jeepney
-            $jeepney = Jeepney::findOrFail(
-                $data['jeepney_id']
-            );
+            $jeepney = Jeepney::lockForUpdate()
+                ->findOrFail($data['jeepney_id']);
 
             // Find boarding and alighting stages
             $boarding = RouteStage::findOrFail(

@@ -2,10 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\StoreJeepneyRequest;
+use App\Http\Requests\UpdateJeepneyRequest;
 use App\Models\Jeepney;
 use App\Services\JeepneyService;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
 
 class JeepneyController extends Controller
 {
@@ -13,82 +13,55 @@ class JeepneyController extends Controller
     {
         return response()->json([
             'data' => Jeepney::query()
-                ->with('route')
+                ->select(['id', 'jeepney_plate', 'route_id'])
+                ->with('route:id,route_code,route_name')
                 ->orderBy('jeepney_plate')
+                ->orderBy('id')
                 ->paginate(25),
         ]);
     }
 
-    public function store(Request $request, JeepneyService $jeepneyService)
+    public function create()
     {
-        $request->merge([
-            'jeepney_plate' => strtoupper(trim((string) $request->input('jeepney_plate'))),
+        return response()->json([
+            'data' => [
+                'route_id' => null,
+                'jeepney_plate' => null,
+            ],
         ]);
+    }
 
-        $validated = $request->validate([
-            'jeepney_plate' => ['required', 'string', 'max:255', 'unique:jeepneys,jeepney_plate'],
-            'route_id' => ['required', 'integer', 'exists:routes,id'],
-        ]);
+    public function store(StoreJeepneyRequest $request, JeepneyService $jeepneyService)
+    {
+        $validated = $request->validated();
 
         $jeepney = $jeepneyService->createJeepney($validated);
 
         return response()->json([
-            'data' => $jeepney->load('route'),
+            'data' => $jeepney->load('route:id,route_code,route_name'),
         ], 201);
     }
 
     public function show(Jeepney $jeepney)
     {
         return response()->json([
-            'data' => $jeepney->load('route'),
+            'data' => $jeepney->load('route:id,route_code,route_name'),
         ]);
     }
 
-    public function update(Request $request, Jeepney $jeepney, JeepneyService $jeepneyService)
+    public function update(UpdateJeepneyRequest $request, Jeepney $jeepney, JeepneyService $jeepneyService)
     {
-        $request->merge([
-            'jeepney_plate' => strtoupper(trim((string) $request->input(
-                'jeepney_plate',
-                $jeepney->jeepney_plate
-            ))),
-            'route_id' => $request->input('route_id', $jeepney->route_id),
-        ]);
-
-        $validated = $request->validate([
-            'jeepney_plate' => [
-                'required',
-                'string',
-                'max:255',
-                Rule::unique('jeepneys', 'jeepney_plate')->ignore($jeepney->id),
-            ],
-            'route_id' => ['required', 'integer', 'exists:routes,id'],
-        ]);
-
-        if (
-            (int) $validated['route_id'] !== (int) $jeepney->route_id
-            && $jeepney->fareTransactions()->exists()
-        ) {
-            return response()->json([
-                'message' => 'A jeepney with fare transactions cannot be assigned to another route.',
-            ], 409);
-        }
-
+        $validated = $request->validated();
         $jeepney = $jeepneyService->updateJeepney($jeepney->id, $validated);
 
         return response()->json([
-            'data' => $jeepney->load('route'),
+            'data' => $jeepney->load('route:id,route_code,route_name'),
         ]);
     }
 
-    public function destroy(Jeepney $jeepney)
+    public function destroy(Jeepney $jeepney, JeepneyService $jeepneyService)
     {
-        if ($jeepney->fareTransactions()->exists()) {
-            return response()->json([
-                'message' => 'A jeepney with fare transactions cannot be deleted.',
-            ], 409);
-        }
-
-        $jeepney->delete();
+        $jeepneyService->deleteJeepney($jeepney->id);
 
         return response()->noContent();
     }

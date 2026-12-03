@@ -7,23 +7,33 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StoreJeepneyRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
-        return false;
+        return true;
     }
 
-    /**
-     * Get the validation rules that apply to the request.
-     *
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
+    public function prepareForValidation(): void
+    {
+        $this->merge([
+            'jeepney_plate' => strtoupper(trim((string) $this->input('jeepney_plate', ''))),
+        ]);
+    }
+
     public function rules(): array
     {
         return [
-            //
+            'jeepney_plate' => ['required', 'string', 'max:255', 'unique:jeepneys,jeepney_plate'],
+            'route_id' => ['required', 'integer', 'exists:routes,id'],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'jeepney_plate.required' => 'The jeepney plate number is required.',
+            'jeepney_plate.unique' => 'This jeepney plate number already exists.',
+            'route_id.required' => 'The assigned route is required.',
+            'route_id.exists' => 'The selected route does not exist.',
         ];
     }
 }

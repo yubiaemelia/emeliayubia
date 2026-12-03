@@ -7,38 +7,47 @@ use Illuminate\Support\Facades\DB;
 
 class JeepneyService
 {
-    // Create a new jeepney
     public function createJeepney(array $data): Jeepney
     {
-        return DB::transaction(function () use ($data) {
+        $data['jeepney_plate'] = $this->sanitizePlate($data['jeepney_plate']);
 
-            // Convert plate number to uppercase
-            $data['jeepney_plate'] = strtoupper(
-                trim($data['jeepney_plate'])
-            );
-
-            // Save jeepney
-            return Jeepney::create($data);
-        });
+        return Jeepney::create($data);
     }
 
-    // Update an existing jeepney
     public function updateJeepney(int $id, array $data): Jeepney
     {
         return DB::transaction(function () use ($id, $data) {
+            $jeepney = Jeepney::lockForUpdate()->findOrFail($id);
 
-            // Find jeepney
-            $jeepney = Jeepney::findOrFail($id);
+            if (
+                (int) $data['route_id'] !== (int) $jeepney->route_id
+                && $jeepney->fareTransactions()->exists()
+            ) {
+                abort(409, 'A jeepney with fare transactions cannot be assigned to another route.');
+            }
 
-            // Convert plate number to uppercase
-            $data['jeepney_plate'] = strtoupper(
-                trim($data['jeepney_plate'])
-            );
-
-            // Update jeepney
+            $data['jeepney_plate'] = $this->sanitizePlate($data['jeepney_plate']);
             $jeepney->update($data);
 
             return $jeepney;
         });
+    }
+
+    public function deleteJeepney(int $id): void
+    {
+        DB::transaction(function () use ($id) {
+            $jeepney = Jeepney::lockForUpdate()->findOrFail($id);
+
+            if ($jeepney->fareTransactions()->exists()) {
+                abort(409, 'A jeepney with fare transactions cannot be deleted.');
+            }
+
+            $jeepney->delete();
+        });
+    }
+
+    private function sanitizePlate(string $plate): string
+    {
+        return strtoupper(trim($plate));
     }
 }

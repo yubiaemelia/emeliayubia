@@ -7,23 +7,24 @@ use Illuminate\Foundation\Http\FormRequest;
 
 class StoreRfidCardRequest extends FormRequest
 {
-    /**
-     * Determine if the user is authorized to make this request.
-     */
     public function authorize(): bool
     {
-        return false;
+        return true;
     }
 
-    /**
-     * Get the validation rules that apply to the request.
-     *
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
+    public function prepareForValidation(): void
+    {
+        $this->merge([
+            'passenger_card_no' => strtoupper(trim((string) $this->input('passenger_card_no', ''))),
+        ]);
+    }
+
     public function rules(): array
     {
         return [
-            //
+            'passenger_card_no' => ['required', 'string', 'max:255', 'unique:passenger_cards,passenger_card_no'],
+            'card_type' => ['required', 'in:Regular,Student,Senior'],
+            'card_balance' => ['sometimes', 'required', 'numeric', 'min:0'],
         ];
     }
 }

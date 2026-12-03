@@ -2,24 +2,25 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Requests\IndexRouteStageRequest;
+use App\Http\Requests\StoreRouteStageRequest;
+use App\Http\Requests\UpdateRouteStageRequest;
 use App\Models\RouteStage;
-use Illuminate\Http\Request;
-use Illuminate\Validation\Rule;
+use App\Services\RouteStageService;
 
 class RouteStageController extends Controller
 {
     /**
      * Display a listing of the resource.
      */
-    public function index(Request $request)
+    public function index(IndexRouteStageRequest $request)
     {
-        $filters = $request->validate([
-            'route_id' => ['sometimes', 'integer', 'exists:routes,id'],
-        ]);
+        $filters = $request->validated();
 
         return response()->json([
             'data' => RouteStage::query()
-                ->with('route')
+                ->select(['id', 'route_id', 'stage_name', 'stage_order'])
+                ->with('route:id,route_code,route_name')
                 ->when(
                     $filters['route_id'] ?? null,
                     fn ($query, $routeId) => $query->where('route_id', $routeId)
@@ -30,87 +31,45 @@ class RouteStageController extends Controller
         ]);
     }
 
-    public function store(Request $request)
+    public function create()
     {
-        $validated = $request->validate([
-            'route_id' => ['required', 'integer', 'exists:routes,id'],
-            'stage_name' => ['required', 'string', 'max:255'],
-            'stage_order' => [
-                'required',
-                'integer',
-                'min:1',
-                Rule::unique('route_stages', 'stage_order')
-                    ->where('route_id', $request->input('route_id')),
+        return response()->json([
+            'data' => [
+                'route_id' => null,
+                'stage_name' => null,
+                'stage_order' => null,
             ],
         ]);
+    }
 
-        $routeStage = RouteStage::create($validated);
+    public function store(StoreRouteStageRequest $request, RouteStageService $routeStageService)
+    {
+        $routeStage = $routeStageService->createRouteStage($request->validated());
 
         return response()->json([
-            'data' => $routeStage->load('route'),
+            'data' => $routeStage->load('route:id,route_code,route_name'),
         ], 201);
     }
 
     public function show(RouteStage $routeStage)
     {
         return response()->json([
-            'data' => $routeStage->load('route'),
+            'data' => $routeStage->load('route:id,route_code,route_name'),
         ]);
     }
 
-    public function update(Request $request, RouteStage $routeStage)
+    public function update(UpdateRouteStageRequest $request, RouteStage $routeStage, RouteStageService $routeStageService)
     {
-        $request->merge([
-            'route_id' => $request->input('route_id', $routeStage->route_id),
-            'stage_name' => $request->input('stage_name', $routeStage->stage_name),
-            'stage_order' => $request->input('stage_order', $routeStage->stage_order),
-        ]);
-
-        $validated = $request->validate([
-            'route_id' => ['required', 'integer', 'exists:routes,id'],
-            'stage_name' => ['required', 'string', 'max:255'],
-            'stage_order' => [
-                'required',
-                'integer',
-                'min:1',
-                Rule::unique('route_stages', 'stage_order')
-                    ->where('route_id', $request->input('route_id'))
-                    ->ignore($routeStage->id),
-            ],
-        ]);
-
-        if (
-            ((int) $validated['route_id'] !== (int) $routeStage->route_id
-                || (int) $validated['stage_order'] !== (int) $routeStage->stage_order)
-            && (
-                $routeStage->boardingTransactions()->exists()
-                || $routeStage->alightingTransactions()->exists()
-            )
-        ) {
-            return response()->json([
-                'message' => 'A stage used by fare transactions cannot change route or order.',
-            ], 409);
-        }
-
-        $routeStage->update($validated);
+        $routeStage = $routeStageService->updateRouteStage($routeStage->id, $request->validated());
 
         return response()->json([
-            'data' => $routeStage->fresh()->load('route'),
+            'data' => $routeStage,
         ]);
     }
 
-    public function destroy(RouteStage $routeStage)
+    public function destroy(RouteStage $routeStage, RouteStageService $routeStageService)
     {
-        if (
-            $routeStage->boardingTransactions()->exists()
-            || $routeStage->alightingTransactions()->exists()
-        ) {
-            return response()->json([
-                'message' => 'A stage referenced by fare transactions cannot be deleted.',
-            ], 409);
-        }
-
-        $routeStage->delete();
+        $routeStageService->deleteRouteStage($routeStage->id);
 
         return response()->noContent();
     }
