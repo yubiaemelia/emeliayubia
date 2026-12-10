@@ -26,6 +26,7 @@ class DashboardController extends Controller
             'stats' => [
                 'tripsToday' => (int) $dailyFareStats->trips_today,
                 'faresToday' => (float) $dailyFareStats->fares_today,
+                'totalFareCollected' => (float) FareTransaction::query()->sum('calculated_fare'),
                 'activeCards' => PassengerCard::query()->count(),
                 'registeredJeepneys' => Jeepney::query()->count(),
             ],
@@ -63,7 +64,10 @@ class DashboardController extends Controller
                     'alighting_stage_id',
                     'calculated_fare',
                     'distance_km',
+                    'balance_before',
+                    'balance_after',
                     'tapped_in_at',
+                    'tapped_out_at',
                 ])
                 ->with([
                     'passengerCard:id,passenger_card_no',

@@ -23,6 +23,7 @@ export interface TransitDashboardProps {
     stats: {
         tripsToday: number;
         faresToday: number;
+        totalFareCollected: number;
         activeCards: number;
         registeredJeepneys: number;
     };
@@ -68,7 +69,10 @@ interface FareTrip {
     id: number;
     calculated_fare: string;
     distance_km: string;
+    balance_before: string;
+    balance_after: string;
     tapped_in_at: string;
+    tapped_out_at: string;
     passenger_card: Pick<PassengerCard, 'passenger_card_no'>;
     jeepney: Pick<Jeepney, 'jeepney_plate'>;
     boarding_stage: Pick<RouteStage, 'stage_name'>;
@@ -155,7 +159,13 @@ export default function TransitDashboard({ stats, routes, jeepneys, passengerCar
         const kilometers = Number(distance);
         if (!kilometers || !selectedCard) return null;
         const discount = selectedCard.card_type === 'Regular' ? 1 : 0.8;
-        return Math.round(kilometers * 10 * discount * 100) / 100;
+        const regularFare = Math.round(kilometers * 10 * 100) / 100;
+        const finalFare = Math.round(regularFare * discount * 100) / 100;
+        return {
+            regularFare,
+            discountAmount: Math.round((regularFare - finalFare) * 100) / 100,
+            finalFare,
+        };
     }, [distance, selectedCard]);
 
     function openEdit(record: EditRecord) {
@@ -245,16 +255,17 @@ export default function TransitDashboard({ stats, routes, jeepneys, passengerCar
 
             {activeSection === 'overview' && (
                 <>
-                    <section aria-label="Transit summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                    <section aria-label="Transit summary" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
                         <Metric label="Trips today" value={stats.tripsToday.toLocaleString()} icon={RouteIcon} />
                         <Metric label="Fare revenue today" value={currency.format(stats.faresToday)} icon={Wallet} />
+                        <Metric label="Total fare collected" value={currency.format(stats.totalFareCollected)} icon={CircleDollarSign} />
                         <Metric label="Passenger cards" value={stats.activeCards.toLocaleString()} icon={CreditCard} />
                         <Metric label="Registered jeepneys" value={stats.registeredJeepneys.toLocaleString()} icon={BusFront} />
                     </section>
 
                     <section className="border-sidebar-border/70 rounded-lg border p-5">
                         <h2 className="font-semibold">Set up your transit network</h2>
-                        <p className={`${secondaryText} mt-1`}>Start with a route and its stops, then assign jeepneys and issue passenger cards.</p>
+                        <p className={`${secondaryText} mt-1`}>Admin setup and RFID fare workflow.</p>
                         <div className="mt-4 flex flex-wrap gap-2">
                             {sections.slice(1).map(({ id, label, icon: Icon }) => (
                                 <Button key={id} type="button" variant="outline" size="sm" onClick={() => setActiveSection(id)}>
@@ -262,6 +273,21 @@ export default function TransitDashboard({ stats, routes, jeepneys, passengerCar
                                 </Button>
                             ))}
                         </div>
+                        <ol className="mt-5 grid gap-3 md:grid-cols-2 xl:grid-cols-5">
+                            {[
+                                ['1', 'Manage routes', 'Add routes and ordered stops.'],
+                                ['2', 'RFID tap-in', 'Identify the card and boarding stop.'],
+                                ['3', 'RFID tap-out', 'Record the destination and tap-out time.'],
+                                ['4', 'Calculate fare', 'Apply distance and passenger discount.'],
+                                ['5', 'Update and report', 'Deduct balance and save the transaction.'],
+                            ].map(([step, title, detail]) => (
+                                <li key={step} className="rounded-lg border p-4">
+                                    <span className="text-primary text-xs font-semibold">STEP {step}</span>
+                                    <p className="mt-1 font-medium">{title}</p>
+                                    <p className={`mt-1 ${secondaryText}`}>{detail}</p>
+                                </li>
+                            ))}
+                        </ol>
                     </section>
 
                     <div className="grid gap-8 xl:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.8fr)]">
@@ -473,8 +499,22 @@ export default function TransitDashboard({ stats, routes, jeepneys, passengerCar
                                     </select>
                                 </Field>
                             </div>
-                            <Field label="Distance (km)"><Input className={inputClass} name="distance_km" type="number" min="0.01" step="0.01" value={distance} onChange={(event) => setDistance(event.target.value)} required /></Field>
-                            {estimatedFare !== null && <p className="-mt-2 text-sm text-muted-foreground">Estimated fare: <strong className="text-foreground">{currency.format(estimatedFare)}</strong>{selectedCard?.card_type !== 'Regular' ? ' (20% discount)' : ''}</p>}
+                            <Field label="Travel distance (km)"><Input className={inputClass} name="distance_km" type="number" min="0.01" step="0.01" value={distance} onChange={(event) => setDistance(event.target.value)} required /></Field>
+                            {estimatedFare !== null && (
+                                <div className="-mt-1 rounded-md border p-3 text-sm">
+                                    <dl className="grid grid-cols-2 gap-x-4 gap-y-1">
+                                        <dt className={secondaryText}>Regular fare</dt>
+                                        <dd className="text-right font-medium">{currency.format(estimatedFare.regularFare)}</dd>
+                                        {selectedCard?.card_type !== 'Regular' && <>
+                                            <dt className={secondaryText}>Student/Senior discount (20%)</dt>
+                                            <dd className="text-right font-medium text-emerald-700 dark:text-emerald-300">-{currency.format(estimatedFare.discountAmount)}</dd>
+                                        </>}
+                                        <dt className="font-medium">Final fare</dt>
+                                        <dd className="text-right font-semibold">{currency.format(estimatedFare.finalFare)}</dd>
+                                        {selectedCard && <><dt className={secondaryText}>Remaining balance</dt><dd className="text-right font-medium">{currency.format(Math.max(0, Number(selectedCard.card_balance) - estimatedFare.finalFare))}</dd></>}
+                                    </dl>
+                                </div>
+                            )}
                             <div className="grid grid-cols-2 gap-3">
                                 <Field label="Tap-in time"><Input className={inputClass} name="tapped_in_at" type="datetime-local" defaultValue={localDateTime(new Date())} required /></Field>
                                 <Field label="Tap-out time"><Input className={inputClass} name="tapped_out_at" type="datetime-local" defaultValue={localDateTime(new Date(Date.now() + 20 * 60 * 1000))} required /></Field>
@@ -587,13 +627,17 @@ function RouteList({ routes, onView, onEdit, onDelete, busy = false }: { routes:
 
 function TripTable({ trips }: { trips: FareTrip[] }) {
     return <div className="overflow-x-auto rounded-lg border"><table className="w-full min-w-[740px] text-left text-sm">
-        <thead className="bg-muted/50 text-xs uppercase text-muted-foreground"><tr><th className="px-4 py-3 font-medium">Journey</th><th className="px-4 py-3 font-medium">Card</th><th className="px-4 py-3 font-medium">Jeepney</th><th className="px-4 py-3 text-right font-medium">Fare</th><th className="px-4 py-3 font-medium">Tap-in</th></tr></thead>
+        <thead className="bg-muted/50 text-xs uppercase text-muted-foreground"><tr><th className="px-4 py-3 font-medium">Journey</th><th className="px-4 py-3 font-medium">Card</th><th className="px-4 py-3 font-medium">Jeepney</th><th className="px-4 py-3 text-right font-medium">Fare</th><th className="px-4 py-3 text-right font-medium">RFID balance</th><th className="px-4 py-3 font-medium">Tap-in / tap-out</th></tr></thead>
         <tbody className="divide-y">{trips.map((trip) => <tr key={trip.id}>
             <td className="px-4 py-3"><p className="font-medium">{trip.boarding_stage.stage_name} to {trip.alighting_stage.stage_name}</p><p className="mt-1 text-xs text-muted-foreground">{trip.distance_km} km</p></td>
             <td className="px-4 py-3 font-mono text-xs">{trip.passenger_card.passenger_card_no}</td>
             <td className="px-4 py-3">{trip.jeepney.jeepney_plate}</td>
             <td className="px-4 py-3 text-right font-medium tabular-nums">{currency.format(Number(trip.calculated_fare))}</td>
-            <td className="px-4 py-3 text-muted-foreground">{new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(trip.tapped_in_at))}</td>
+            <td className="px-4 py-3 text-right tabular-nums"><p className="font-medium">{currency.format(Number(trip.balance_after))}</p><p className="mt-1 text-xs text-muted-foreground">Before {currency.format(Number(trip.balance_before))}</p></td>
+            <td className="px-4 py-3 text-xs text-muted-foreground">
+                <p>In: {new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(trip.tapped_in_at))}</p>
+                <p className="mt-1">Out: {new Intl.DateTimeFormat('en-PH', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(trip.tapped_out_at))}</p>
+            </td>
         </tr>)}</tbody>
     </table></div>;
 }
